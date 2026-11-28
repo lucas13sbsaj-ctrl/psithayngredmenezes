@@ -1,184 +1,296 @@
 "use strict";
 
-/*
- * Os contatos estão diretamente nos links do HTML.
- * Assim, o WhatsApp e o Instagram também funcionam sem JavaScript.
- */
-
-const cabecalho = document.querySelector("#cabecalho");
-const botaoMenu = cabecalho.querySelector(".menu-toggle");
-const rotuloMenu = botaoMenu.querySelector("[data-menu-rotulo]");
-const marca = cabecalho.querySelector(".marca");
-
-const overlayMenu = document.querySelector("#menu-overlay");
-const painelMenu = overlayMenu.querySelector(".menu-overlay-interno");
-const linksMobile = [...overlayMenu.querySelectorAll("nav a")];
-const primeiroLinkDesktop = cabecalho.querySelector(".nav-desktop a");
-
-const telaMobile = window.matchMedia("(max-width: 860px)");
 const movimentoReduzido = window.matchMedia("(prefers-reduced-motion: reduce)");
+const telaMobile = window.matchMedia("(max-width: 860px)");
 
-const elementosDeFundo = document.querySelectorAll(
-  "main, footer, .pular, .whatsapp-flutuante"
-);
+/* Menu mobile: o botão permanece no cabeçalho durante toda a transformação. */
 
-/* Menu */
+function iniciarMenu() {
+  const botao = document.querySelector("#botao-menu");
+  const painel = document.querySelector("#menu-mobile");
+  const marca = document.querySelector(".cabecalho .marca");
 
-function menuEstaAberto() {
-  return botaoMenu.getAttribute("aria-expanded") === "true";
-}
+  const fundo = document.querySelectorAll(
+    "main, footer, .pular, .whatsapp-flutuante"
+  );
 
-function atualizarMenu(aberto, focoAoFechar = botaoMenu) {
-  if (aberto === menuEstaAberto()) return;
+  const linksPainel = [...painel.querySelectorAll("a[href]")];
+  const ultimoLink = linksPainel[linksPainel.length - 1];
 
-  botaoMenu.setAttribute("aria-expanded", String(aberto));
-  botaoMenu.setAttribute("aria-label", aberto ? "Fechar menu" : "Abrir menu");
-  rotuloMenu.textContent = aberto ? "Fechar" : "Menu";
+  let animacao = null;
+  let aberto = false;
+  let destinoAoFechar = null;
 
-  document.body.classList.toggle("menu-aberto", aberto);
-  overlayMenu.classList.toggle("aberto", aberto);
-
-  for (const elemento of elementosDeFundo) {
-    elemento.inert = aberto;
+  function liberarFundo(liberar) {
+    for (const elemento of fundo) {
+      elemento.inert = !liberar;
+    }
   }
 
-  if (aberto) {
-    overlayMenu.inert = false;
-    overlayMenu.setAttribute("aria-hidden", "false");
-    painelMenu.scrollTop = 0;
-    linksMobile[0].focus({ preventScroll: true });
-  } else {
-    focoAoFechar.focus({ preventScroll: true });
-    overlayMenu.inert = true;
-    overlayMenu.setAttribute("aria-hidden", "true");
+  function cancelarAnimacao() {
+    if (!animacao) return;
+
+    animacao.onfinish = null;
+    animacao.cancel();
+    animacao = null;
   }
-}
 
-botaoMenu.addEventListener("click", () => {
-  if (telaMobile.matches) atualizarMenu(!menuEstaAberto());
-});
+  function concluirFechamento() {
+    const destino = destinoAoFechar;
+    destinoAoFechar = null;
 
-for (const link of [marca, ...linksMobile]) {
-  link.addEventListener("click", () => {
-    if (!menuEstaAberto()) return;
+    painel.hidden = true;
+    painel.inert = true;
+    document.body.classList.remove("menu-aberto");
+    liberarFundo(true);
 
-    const destino = document.querySelector(link.hash);
-    atualizarMenu(false, destino || botaoMenu);
+    if (destino) {
+      if (window.location.hash === `#${destino.id}`) {
+        destino.scrollIntoView({ block: "start" });
+      } else {
+        window.location.hash = destino.id;
+      }
+
+      destino.focus({ preventScroll: true });
+    } else if (!telaMobile.matches) {
+      marca.focus({ preventScroll: true });
+    }
+  }
+
+  function animarPainel(abrindo) {
+    // Captura o recorte antes de cancelar uma animação em andamento.
+    // Isso permite inverter o movimento ao tocar rapidamente no botão.
+    const recorteAtual = getComputedStyle(painel).clipPath;
+    cancelarAnimacao();
+
+    if (movimentoReduzido.matches || !painel.animate) {
+      if (!abrindo) concluirFechamento();
+      return;
+    }
+
+    const caixaBotao = botao.getBoundingClientRect();
+    const x = caixaBotao.left + caixaBotao.width / 2;
+    const y = caixaBotao.top + caixaBotao.height / 2;
+
+    const distanciaX = Math.max(x, painel.clientWidth - x);
+    const distanciaY = Math.max(y, painel.clientHeight - y);
+    const raio = Math.ceil(Math.hypot(distanciaX, distanciaY)) + 4;
+
+    const pequeno = `circle(0px at ${x}px ${y}px)`;
+    const grande = `circle(${raio}px at ${x}px ${y}px)`;
+
+    let inicio = recorteAtual;
+    if (inicio === "none") inicio = abrindo ? pequeno : grande;
+
+    animacao = painel.animate(
+      [
+        { clipPath: inicio },
+        { clipPath: abrindo ? grande : pequeno }
+      ],
+      {
+        duration: abrindo ? 520 : 340,
+        easing: abrindo
+          ? "cubic-bezier(.18,.72,.25,1)"
+          : "cubic-bezier(.48,0,.65,.45)",
+        fill: "forwards"
+      }
+    );
+
+    animacao.onfinish = () => {
+      if (!abrindo) concluirFechamento();
+      cancelarAnimacao();
+    };
+  }
+
+  function abrirMenu() {
+    if (!telaMobile.matches || aberto) return;
+
+    aberto = true;
+    destinoAoFechar = null;
+
+    painel.hidden = false;
+    painel.inert = false;
+    painel.scrollTop = 0;
+
+    botao.setAttribute("aria-expanded", "true");
+    botao.setAttribute("aria-label", "Fechar menu");
+    document.body.classList.add("menu-aberto");
+    liberarFundo(false);
+
+    // O próximo Tab leva ao primeiro link do painel.
+    botao.focus({ preventScroll: true });
+    animarPainel(true);
+  }
+
+  function fecharMenu(destino = null) {
+    if (!aberto) return;
+
+    aberto = false;
+    destinoAoFechar = destino;
+
+    botao.setAttribute("aria-expanded", "false");
+    botao.setAttribute("aria-label", "Abrir menu");
+    botao.focus({ preventScroll: true });
+
+    painel.inert = true;
+    animarPainel(false);
+  }
+
+  botao.addEventListener("click", () => {
+    if (aberto) {
+      fecharMenu();
+    } else {
+      abrirMenu();
+    }
+  });
+
+  // A marca também leva ao início quando o menu está aberto.
+  for (const link of [marca, ...painel.querySelectorAll('a[href^="#"]')]) {
+    link.addEventListener("click", (evento) => {
+      if (!aberto) return;
+      if (evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey) return;
+
+      const destino = document.getElementById(link.hash.slice(1));
+      if (!destino) return;
+
+      evento.preventDefault();
+      fecharMenu(destino);
+    });
+  }
+
+  document.addEventListener("keydown", (evento) => {
+    if (!aberto) return;
+
+    if (evento.key === "Escape") {
+      evento.preventDefault();
+      fecharMenu();
+      return;
+    }
+
+    if (evento.key !== "Tab") return;
+
+    if (evento.shiftKey && document.activeElement === marca) {
+      evento.preventDefault();
+      ultimoLink.focus();
+    } else if (!evento.shiftKey && document.activeElement === ultimoLink) {
+      evento.preventDefault();
+      marca.focus();
+    }
+  });
+
+  telaMobile.addEventListener("change", () => {
+    if (telaMobile.matches || painel.hidden) return;
+
+    aberto = false;
+    destinoAoFechar = null;
+    botao.setAttribute("aria-expanded", "false");
+    botao.setAttribute("aria-label", "Abrir menu");
+
+    cancelarAnimacao();
+    concluirFechamento();
   });
 }
 
-document.addEventListener("keydown", (evento) => {
-  if (!menuEstaAberto()) return;
+/* Foto da seção Sobre mim. */
 
-  if (evento.key === "Escape") {
-    evento.preventDefault();
-    atualizarMenu(false);
-    return;
-  }
+function iniciarRetrato() {
+  const foto = document.querySelector("[data-retrato]");
+  if (!foto) return;
 
-  if (evento.key !== "Tab") return;
-
-  const ultimoLink = linksMobile[linksMobile.length - 1];
-
-  if (evento.shiftKey && document.activeElement === marca) {
-    evento.preventDefault();
-    ultimoLink.focus();
-  } else if (!evento.shiftKey && document.activeElement === ultimoLink) {
-    evento.preventDefault();
-    marca.focus();
-  }
-});
-
-telaMobile.addEventListener("change", () => {
-  if (!telaMobile.matches && menuEstaAberto()) {
-    atualizarMenu(false, primeiroLinkDesktop);
-  }
-});
-
-/* Retratos: mantém a moldura e o monograma se faltar uma imagem. */
-
-for (const foto of document.querySelectorAll("[data-foto]")) {
-  function atualizarFoto() {
+  function atualizar() {
     foto.hidden = foto.naturalWidth === 0;
   }
 
-  foto.addEventListener("load", atualizarFoto);
-  foto.addEventListener("error", atualizarFoto);
+  foto.addEventListener("load", atualizar);
+  foto.addEventListener("error", atualizar);
 
-  if (foto.complete) atualizarFoto();
+  if (foto.complete) atualizar();
 }
 
-/* Entradas ao rolar */
+/* Entradas discretas nas seções com a classe revelar. */
 
 function iniciarRevelacoes() {
   if (movimentoReduzido.matches || !("IntersectionObserver" in window)) return;
 
-  const elementos = document.querySelectorAll(".revelar");
-
   const observador = new IntersectionObserver((entradas) => {
-    // Somente etapas que entram juntas recebem um pequeno intervalo entre si.
-    let passosNesteGrupo = 0;
-
     for (const entrada of entradas) {
       if (!entrada.isIntersecting) continue;
 
-      const elemento = entrada.target;
-
-      if (elemento.classList.contains("passo")) {
-        elemento.style.setProperty("--atraso", `${passosNesteGrupo * 85}ms`);
-        passosNesteGrupo++;
-      }
-
-      elemento.classList.add("visivel");
-      observador.unobserve(elemento);
+      entrada.target.classList.add("visivel");
+      observador.unobserve(entrada.target);
     }
-  }, {
-    threshold: 0.06,
-    rootMargin: "0px 0px -12px 0px"
-  });
+  }, { threshold: 0.05 });
 
-  for (const elemento of elementos) {
-    elemento.classList.add("preparado");
+  for (const elemento of document.querySelectorAll(".revelar")) {
     observador.observe(elemento);
   }
 }
 
+/* Destaque da etapa em leitura na primeira sessão. */
+
+function iniciarPercurso() {
+  const lista = document.querySelector(".linha-tempo");
+  if (!lista || !("IntersectionObserver" in window)) return;
+
+  const passos = [...lista.querySelectorAll(".passo")];
+  let passoAtual = null;
+  let quadro = 0;
+
+  function atualizar() {
+    quadro = 0;
+
+    const centro = window.innerHeight / 2;
+    let proximo = null;
+    let menorDistancia = Infinity;
+
+    for (const passo of passos) {
+      const area = passo.getBoundingClientRect();
+      if (area.bottom <= 0 || area.top >= window.innerHeight) continue;
+
+      const distancia = Math.abs(area.top + area.height / 2 - centro);
+
+      if (distancia < menorDistancia) {
+        menorDistancia = distancia;
+        proximo = passo;
+      }
+    }
+
+    if (proximo === passoAtual) return;
+
+    passoAtual?.classList.remove("em-leitura");
+    proximo?.classList.add("em-leitura");
+    passoAtual = proximo;
+  }
+
+  function agendar() {
+    if (!quadro) quadro = requestAnimationFrame(atualizar);
+  }
+
+  const observador = new IntersectionObserver(([entrada]) => {
+    if (entrada.isIntersecting) {
+      window.addEventListener("scroll", agendar, { passive: true });
+      window.addEventListener("resize", agendar);
+      agendar();
+    } else {
+      window.removeEventListener("scroll", agendar);
+      window.removeEventListener("resize", agendar);
+
+      if (quadro) {
+        cancelAnimationFrame(quadro);
+        quadro = 0;
+      }
+    }
+  });
+
+  observador.observe(lista);
+}
+
+iniciarMenu();
+iniciarRetrato();
 iniciarRevelacoes();
+iniciarPercurso();
 
-/* Progresso de leitura e fundo do cabeçalho */
-
-const barraProgresso = document.querySelector("[data-progresso]");
-let quadroPendente = false;
-
-function atualizarScroll() {
-  const posicao = Math.max(0, window.scrollY);
-  const alturaRolavel = document.documentElement.scrollHeight - window.innerHeight;
-  const progresso = alturaRolavel > 0 ? Math.min(posicao / alturaRolavel, 1) : 0;
-
-  cabecalho.classList.toggle("rolado", posicao > 32);
-  barraProgresso.style.transform = `scaleX(${progresso})`;
-  quadroPendente = false;
+const anoRodape = document.querySelector("[data-ano]");
+if (anoRodape) {
+  anoRodape.textContent = String(new Date().getFullYear());
 }
-
-function solicitarAtualizacao() {
-  if (quadroPendente) return;
-
-  quadroPendente = true;
-  window.requestAnimationFrame(atualizarScroll);
-}
-
-window.addEventListener("scroll", solicitarAtualizacao, { passive: true });
-window.addEventListener("resize", solicitarAtualizacao);
-window.addEventListener("pageshow", solicitarAtualizacao);
-
-for (const pergunta of document.querySelectorAll(".faq details")) {
-  pergunta.addEventListener("toggle", solicitarAtualizacao);
-}
-
-if ("ResizeObserver" in window) {
-  const observadorAltura = new ResizeObserver(solicitarAtualizacao);
-  observadorAltura.observe(document.body);
-}
-
-document.querySelector("[data-ano]").textContent = String(new Date().getFullYear());
-atualizarScroll();
