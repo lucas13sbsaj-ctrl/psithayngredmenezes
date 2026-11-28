@@ -382,8 +382,8 @@ body.menu-aberto .cabecalho {
   isolation: isolate;
   display: grid;
   align-items: center;
-  min-height: 100vh;
-  min-height: 100svh;
+  height: 100vh;
+  max-height: 1100px;
   background: var(--marfim);
 }
 
