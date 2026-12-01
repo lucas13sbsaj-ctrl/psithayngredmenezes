@@ -3,17 +3,16 @@
 const movimentoReduzido = window.matchMedia("(prefers-reduced-motion: reduce)");
 const telaMobile = window.matchMedia("(max-width: 860px)");
 
-/* Menu mobile: o botão permanece no cabeçalho durante toda a transformação. */
-
+/* Menu mobile com abertura curta, reversível e acessível. */
 function iniciarMenu() {
   const botao = document.querySelector("#botao-menu");
   const painel = document.querySelector("#menu-mobile");
-  const marca = document.querySelector(".cabecalho .marca");
+  if (!botao || !painel) return;
 
+  const marca = document.querySelector(".cabecalho .marca");
   const fundo = document.querySelectorAll(
     "main, footer, .pular, .whatsapp-flutuante"
   );
-
   const linksPainel = [...painel.querySelectorAll("a[href]")];
   const ultimoLink = linksPainel[linksPainel.length - 1];
 
@@ -22,14 +21,11 @@ function iniciarMenu() {
   let destinoAoFechar = null;
 
   function liberarFundo(liberar) {
-    for (const elemento of fundo) {
-      elemento.inert = !liberar;
-    }
+    for (const elemento of fundo) elemento.inert = !liberar;
   }
 
   function cancelarAnimacao() {
     if (!animacao) return;
-
     animacao.onfinish = null;
     animacao.cancel();
     animacao = null;
@@ -50,64 +46,71 @@ function iniciarMenu() {
       } else {
         window.location.hash = destino.id;
       }
-
       destino.focus({ preventScroll: true });
     } else if (!telaMobile.matches) {
-      marca.focus({ preventScroll: true });
+      marca?.focus({ preventScroll: true });
     }
   }
 
   function animarPainel(abrindo) {
-    // Captura o recorte antes de cancelar uma animação em andamento.
-    // Isso permite inverter o movimento ao tocar rapidamente no botão.
-    const recorteAtual = getComputedStyle(painel).clipPath;
-    cancelarAnimacao();
+  // Lê o estado visual antes de cancelar, para permitir inverter a animação.
+  const recorteAtual = getComputedStyle(painel).clipPath;
+  const haviaAnimacao = Boolean(animacao);
 
-    if (movimentoReduzido.matches || !painel.animate) {
-      if (!abrindo) concluirFechamento();
-      return;
-    }
+  cancelarAnimacao();
 
-    const caixaBotao = botao.getBoundingClientRect();
-    const x = caixaBotao.left + caixaBotao.width / 2;
-    const y = caixaBotao.top + caixaBotao.height / 2;
-
-    const distanciaX = Math.max(x, painel.clientWidth - x);
-    const distanciaY = Math.max(y, painel.clientHeight - y);
-    const raio = Math.ceil(Math.hypot(distanciaX, distanciaY)) + 4;
-
-    const pequeno = `circle(0px at ${x}px ${y}px)`;
-    const grande = `circle(${raio}px at ${x}px ${y}px)`;
-
-    let inicio = recorteAtual;
-    if (inicio === "none") inicio = abrindo ? pequeno : grande;
-
-    animacao = painel.animate(
-      [
-        { clipPath: inicio },
-        { clipPath: abrindo ? grande : pequeno }
-      ],
-      {
-        duration: abrindo ? 520 : 340,
-        easing: abrindo
-          ? "cubic-bezier(.18,.72,.25,1)"
-          : "cubic-bezier(.48,0,.65,.45)",
-        fill: "forwards"
-      }
-    );
-
-    animacao.onfinish = () => {
-      if (!abrindo) concluirFechamento();
-      cancelarAnimacao();
-    };
+  if (movimentoReduzido.matches || typeof painel.animate !== "function") {
+    if (!abrindo) concluirFechamento();
+    return;
   }
+
+  const caixaBotao = botao.getBoundingClientRect();
+  const caixaPainel = painel.getBoundingClientRect();
+
+  // Converte o centro do botão para coordenadas dentro do painel.
+  const x = caixaBotao.left + caixaBotao.width / 2 - caixaPainel.left;
+  const y = caixaBotao.top + caixaBotao.height / 2 - caixaPainel.top;
+
+  const distanciaX = Math.max(x, caixaPainel.width - x);
+  const distanciaY = Math.max(y, caixaPainel.height - y);
+  const raio = Math.ceil(Math.hypot(distanciaX, distanciaY)) + 2;
+
+  const fechado = `circle(0px at ${x}px ${y}px)`;
+  const aberto = `circle(${raio}px at ${x}px ${y}px)`;
+
+  const inicio = haviaAnimacao
+    ? recorteAtual
+    : abrindo
+      ? fechado
+      : aberto;
+
+  const fim = abrindo ? aberto : fechado;
+
+  animacao = painel.animate(
+    [
+      { clipPath: inicio },
+      { clipPath: fim }
+    ],
+    {
+      duration: abrindo ? 700 : 500,
+      easing: abrindo
+        ? "cubic-bezier(.16, 1, .3, 1)"
+        : "cubic-bezier(.4, 0, 1, 1)",
+      fill: "both"
+    }
+  );
+
+  animacao.onfinish = () => {
+    if (!abrindo) concluirFechamento();
+    cancelarAnimacao();
+  };
+}
 
   function abrirMenu() {
     if (!telaMobile.matches || aberto) return;
 
     aberto = true;
     destinoAoFechar = null;
-
     painel.hidden = false;
     painel.inert = false;
     painel.scrollTop = 0;
@@ -116,8 +119,6 @@ function iniciarMenu() {
     botao.setAttribute("aria-label", "Fechar menu");
     document.body.classList.add("menu-aberto");
     liberarFundo(false);
-
-    // O próximo Tab leva ao primeiro link do painel.
     botao.focus({ preventScroll: true });
     animarPainel(true);
   }
@@ -127,25 +128,19 @@ function iniciarMenu() {
 
     aberto = false;
     destinoAoFechar = destino;
-
     botao.setAttribute("aria-expanded", "false");
     botao.setAttribute("aria-label", "Abrir menu");
     botao.focus({ preventScroll: true });
-
     painel.inert = true;
     animarPainel(false);
   }
 
   botao.addEventListener("click", () => {
-    if (aberto) {
-      fecharMenu();
-    } else {
-      abrirMenu();
-    }
+    if (aberto) fecharMenu();
+    else abrirMenu();
   });
 
-  // A marca também leva ao início quando o menu está aberto.
-  for (const link of [marca, ...painel.querySelectorAll('a[href^="#"]')]) {
+  for (const link of [marca, ...painel.querySelectorAll('a[href^="#"]')].filter(Boolean)) {
     link.addEventListener("click", (evento) => {
       if (!aberto) return;
       if (evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey) return;
@@ -167,7 +162,7 @@ function iniciarMenu() {
       return;
     }
 
-    if (evento.key !== "Tab") return;
+    if (evento.key !== "Tab" || !marca || !ultimoLink) return;
 
     if (evento.shiftKey && document.activeElement === marca) {
       evento.preventDefault();
@@ -185,14 +180,12 @@ function iniciarMenu() {
     destinoAoFechar = null;
     botao.setAttribute("aria-expanded", "false");
     botao.setAttribute("aria-label", "Abrir menu");
-
     cancelarAnimacao();
     concluirFechamento();
   });
 }
 
-/* Foto da seção Sobre mim. */
-
+/* Preserva o comportamento de imagem alternativa quando o retrato falha. */
 function iniciarRetrato() {
   const foto = document.querySelector("[data-retrato]");
   if (!foto) return;
@@ -203,31 +196,27 @@ function iniciarRetrato() {
 
   foto.addEventListener("load", atualizar);
   foto.addEventListener("error", atualizar);
-
   if (foto.complete) atualizar();
 }
 
-/* Entradas discretas nas seções com a classe revelar. */
-
+/* Revelações curtas, uma única vez, respeitando movimento reduzido. */
 function iniciarRevelacoes() {
   if (movimentoReduzido.matches || !("IntersectionObserver" in window)) return;
 
   const observador = new IntersectionObserver((entradas) => {
     for (const entrada of entradas) {
       if (!entrada.isIntersecting) continue;
-
       entrada.target.classList.add("visivel");
       observador.unobserve(entrada.target);
     }
-  }, { threshold: 0.05 });
+  }, { threshold: 0.08, rootMargin: "0px 0px -24px 0px" });
 
-  for (const elemento of document.querySelectorAll(".revelar")) {
+  document.querySelectorAll(".revelar").forEach((elemento) => {
     observador.observe(elemento);
-  }
+  });
 }
 
-/* Destaque da etapa em leitura na primeira sessão. */
-
+/* Destaque discreto da etapa mais próxima do centro da tela. */
 function iniciarPercurso() {
   const lista = document.querySelector(".linha-tempo");
   if (!lista || !("IntersectionObserver" in window)) return;
@@ -238,7 +227,6 @@ function iniciarPercurso() {
 
   function atualizar() {
     quadro = 0;
-
     const centro = window.innerHeight / 2;
     let proximo = null;
     let menorDistancia = Infinity;
@@ -246,9 +234,7 @@ function iniciarPercurso() {
     for (const passo of passos) {
       const area = passo.getBoundingClientRect();
       if (area.bottom <= 0 || area.top >= window.innerHeight) continue;
-
       const distancia = Math.abs(area.top + area.height / 2 - centro);
-
       if (distancia < menorDistancia) {
         menorDistancia = distancia;
         proximo = passo;
@@ -256,7 +242,6 @@ function iniciarPercurso() {
     }
 
     if (proximo === passoAtual) return;
-
     passoAtual?.classList.remove("em-leitura");
     proximo?.classList.add("em-leitura");
     passoAtual = proximo;
@@ -274,7 +259,6 @@ function iniciarPercurso() {
     } else {
       window.removeEventListener("scroll", agendar);
       window.removeEventListener("resize", agendar);
-
       if (quadro) {
         cancelAnimationFrame(quadro);
         quadro = 0;
@@ -291,6 +275,5 @@ iniciarRevelacoes();
 iniciarPercurso();
 
 const anoRodape = document.querySelector("[data-ano]");
-if (anoRodape) {
-  anoRodape.textContent = String(new Date().getFullYear());
-}
+if (anoRodape) anoRodape.textContent = String(new Date().getFullYear());
+
